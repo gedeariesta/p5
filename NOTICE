@@ -1,0 +1,7 @@
+This repository holds an encrypted personal copy of the p5.js reference.
+
+The reference text and examples come from the p5.js website
+(https://github.com/processing/p5.js-website), released under the MIT License
+(see LICENSE), and are generated from the p5.js source
+(https://github.com/processing/p5.js), released under the LGPL-2.1.
+It is not affiliated with p5.js or the Processing Foundation.

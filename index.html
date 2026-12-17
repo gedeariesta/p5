@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Locked</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; background: #fff; color: #111; font: 16px/1.4 system-ui, -apple-system, sans-serif; }
+  form { display: grid; gap: 10px; width: min(320px, calc(100% - 48px)); }
+  input { font: inherit; padding: 12px 14px; border: 1px solid #bbb; border-radius: 10px; }
+  input:focus { outline: 2px solid #111; outline-offset: 1px; }
+  button { font: inherit; padding: 11px 14px; border: 0; border-radius: 10px; background: #111; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  p { margin: 0; min-height: 1.4em; font-size: 14px; color: #666; text-align: center; }
+</style>
+</head>
+<body>
+<form id="f" autocomplete="off">
+  <label for="pw" style="position:absolute;left:-9999px">Password</label>
+  <input id="pw" type="password" autocomplete="current-password" autofocus required>
+  <button id="go">Unlock</button>
+  <p id="msg" role="status" aria-live="polite"></p>
+</form>
+<script>
+(() => {
+  const DB = "p5lock", STORE = "keys";
+  const $ = (id) => document.getElementById(id);
+  const msg = (t) => { $("msg").textContent = t; };
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const saveKey = (k) => new Promise((resolve, reject) => {
+    const open = indexedDB.open(DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(STORE);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put(k, "k");
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+  if (!("serviceWorker" in navigator) || !window.crypto || !crypto.subtle) {
+    msg("This browser can't open this page.");
+    $("go").disabled = true;
+    return;
+  }
+  const ready = navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready);
+  $("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("go").disabled = true;
+    msg("Checking…");
+    try {
+      const lock = await (await fetch("lock.json", { cache: "no-cache" })).json();
+      const material = await crypto.subtle.importKey("raw", new TextEncoder().encode($("pw").value), "PBKDF2", false, ["deriveKey"]);
+      const key = await crypto.subtle.deriveKey(
+        { name: "PBKDF2", hash: "SHA-256", salt: b64(lock.salt), iterations: lock.iter },
+        material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+      const m = new Uint8Array(await (await fetch("m.bin", { cache: "no-cache" })).arrayBuffer());
+      try {
+        await crypto.subtle.decrypt({ name: "AES-GCM", iv: m.slice(0, 12), additionalData: new TextEncoder().encode("m.bin") }, key, m.slice(12));
+      } catch (err) {
+        msg("Wrong password.");
+        $("go").disabled = false;
+        $("pw").select();
+        return;
+      }
+      $("pw").value = "";
+      await saveKey(key);
+      await ready;
+      location.reload();
+    } catch (err) {
+      msg("Couldn't unlock: " + (err && err.message || err));
+      $("go").disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
